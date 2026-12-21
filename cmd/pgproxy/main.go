@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -19,6 +21,32 @@ func logGoRoutineCount() {
 	}
 }
 
+const maxEncryptionRequests = 3
+
+func readStartupMessage(clientConn net.Conn) ([]byte, error) {
+	for range maxEncryptionRequests + 1 {
+		code, packet, err := protocol.ReadStartup(clientConn)
+		if err != nil {
+			return nil, fmt.Errorf("read startup: %w", err)
+		}
+
+		switch code {
+		case protocol.SSLRequestCode, protocol.GSSEncRequestCode:
+			if _, err := clientConn.Write([]byte{'N'}); err != nil {
+				return nil, fmt.Errorf("reply to encryption request: %w", err)
+			}
+		case protocol.CancelRequestCode:
+			return nil, errors.New("cancel requests are not supported")
+		case protocol.Protocol3:
+			return packet, nil
+		default:
+			return nil, fmt.Errorf("unknown startup code: %d", code)
+		}
+	}
+
+	return nil, errors.New("too many encryption requests")
+}
+
 func handle(clientConn net.Conn) {
 	start := time.Now()
 	defer func() {
@@ -27,57 +55,26 @@ func handle(clientConn net.Conn) {
 
 	defer clientConn.Close()
 
-	log.Printf("incoming user's address: %v", clientConn.RemoteAddr())
+	log.Printf("incoming connection from %v", clientConn.RemoteAddr())
 
-	maxSSLRequests := 3
-
-	var packet []byte
-	var code uint32
-	var err error
-outer:
-	for {
-		code, packet, err = protocol.ReadStartup(clientConn)
-		if err != nil {
-			log.Printf("error reading startup message: %v", err)
-			return
-		}
-
-		switch code {
-		case protocol.GSSEncRequestCode, protocol.SSLRequestCode:
-			if maxSSLRequests == 0 {
-				log.Printf("maximum SSLRequest/GSSEncRequest connection reached")
-				return
-			}
-			_, err := clientConn.Write([]byte{'N'})
-			if err != nil {
-				log.Printf("error copying to client connection: %v", err)
-				return
-			}
-			maxSSLRequests--
-		case protocol.CancelRequestCode:
-			log.Printf("not supported: %v", code)
-			return
-		case protocol.Protocol3:
-			break outer
-		default:
-			log.Printf("unknown code: %v", code)
-			return
-		}
+	startup, err := readStartupMessage(clientConn)
+	if err != nil {
+		log.Printf("startup failed: %v", err)
+		return
 	}
 
-	params := protocol.ParseStartupParams(packet)
+	params := protocol.ParseStartupParams(startup)
 	log.Printf("user: %v, database: %v", params["user"], params["database"])
 
 	serverConn, err := net.Dial("tcp", "localhost:5432")
 	if err != nil {
-		log.Printf("error dialing to a service: %v", err)
+		log.Printf("dial postgres: %v", err)
 		return
 	}
 	defer serverConn.Close()
 
-	_, err = serverConn.Write(packet)
-	if err != nil {
-		log.Printf("error copying to server connection: %v", err)
+	if _, err := serverConn.Write(startup); err != nil {
+		log.Printf("forward startup to postgres: %v", err)
 		return
 	}
 

@@ -5,56 +5,56 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"slices"
 )
 
-const maxStartupLength = 10_000
 const (
+	CancelRequestCode = (1234 << 16) | 5678
 	SSLRequestCode    = (1234 << 16) | 5679
 	GSSEncRequestCode = (1234 << 16) | 5680
-	CancelRequestCode = (1234 << 16) | 5678
+	Protocol3         = 3 << 16
 )
-const Protocol3 = (3 << 16)
+
+const (
+	minStartupLength = 8
+	maxStartupLength = 10_000
+)
 
 func ReadStartup(r io.Reader) (code uint32, packet []byte, err error) {
 	header := make([]byte, 4)
-
-	_, err = io.ReadFull(r, header)
-	if err != nil {
-		return 0, nil, fmt.Errorf("error while reading header: %w", err)
+	if _, err := io.ReadFull(r, header); err != nil {
+		return 0, nil, fmt.Errorf("read startup header: %w", err)
 	}
 
-	totalLength := binary.BigEndian.Uint32(header)
-	if totalLength < 8 {
-		return 0, nil, fmt.Errorf("length less than minimum: %d", totalLength)
+	length := binary.BigEndian.Uint32(header)
+	if length < minStartupLength {
+		return 0, nil, fmt.Errorf("startup length too small: %d", length)
 	}
-	if totalLength > maxStartupLength {
-		return 0, nil, fmt.Errorf("length greater than maximum: %d", totalLength)
-	}
-
-	codeAndPayload := make([]byte, totalLength-4)
-	_, err = io.ReadFull(r, codeAndPayload)
-	if err != nil {
-		return 0, nil, fmt.Errorf("error while reading body: %w", err)
+	if length > maxStartupLength {
+		return 0, nil, fmt.Errorf("startup length too large: %d", length)
 	}
 
-	packet = slices.Concat(header, codeAndPayload)
+	packet = make([]byte, length)
+	copy(packet, header)
+	if _, err := io.ReadFull(r, packet[4:]); err != nil {
+		return 0, nil, fmt.Errorf("read startup body: %w", err)
+	}
 
-	return binary.BigEndian.Uint32(codeAndPayload[:4]), packet, nil
+	return binary.BigEndian.Uint32(packet[4:8]), packet, nil
 }
 
 func ParseStartupParams(packet []byte) map[string]string {
-	parsedParams := make(map[string]string)
-
-	list := bytes.Split(packet[8:], []byte{0})
-
-	for i := 0; i < len(list)-1; i += 2 {
-		if len(list[i]) == 0 {
-			break
-		}
-
-		parsedParams[string(list[i])] = string(list[i+1])
+	params := make(map[string]string)
+	if len(packet) < minStartupLength {
+		return params
 	}
 
-	return parsedParams
+	fields := bytes.Split(packet[minStartupLength:], []byte{0})
+	for i := 0; i < len(fields)-1; i += 2 {
+		if len(fields[i]) == 0 {
+			break
+		}
+		params[string(fields[i])] = string(fields[i+1])
+	}
+
+	return params
 }
