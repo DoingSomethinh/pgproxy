@@ -24,7 +24,7 @@ func logGoRoutineCount() {
 const maxEncryptionRequests = 3
 
 func readStartupMessage(clientConn net.Conn) ([]byte, error) {
-	for range maxEncryptionRequests + 1 {
+	for range maxEncryptionRequests {
 		code, packet, err := protocol.ReadStartup(clientConn)
 		if err != nil {
 			return nil, fmt.Errorf("read startup: %w", err)
@@ -57,13 +57,13 @@ func handle(clientConn net.Conn) {
 
 	log.Printf("incoming connection from %v", clientConn.RemoteAddr())
 
-	startup, err := readStartupMessage(clientConn)
+	startupMessage, err := readStartupMessage(clientConn)
 	if err != nil {
 		log.Printf("startup failed: %v", err)
 		return
 	}
 
-	params := protocol.ParseStartupParams(startup)
+	params := protocol.ParseStartupParams(startupMessage)
 	log.Printf("user: %v, database: %v", params["user"], params["database"])
 
 	serverConn, err := net.Dial("tcp", "localhost:5432")
@@ -73,7 +73,7 @@ func handle(clientConn net.Conn) {
 	}
 	defer serverConn.Close()
 
-	if _, err := serverConn.Write(startup); err != nil {
+	if _, err := serverConn.Write(startupMessage); err != nil {
 		log.Printf("forward startup to postgres: %v", err)
 		return
 	}
