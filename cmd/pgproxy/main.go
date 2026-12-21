@@ -6,6 +6,8 @@ import (
 	"net"
 	"runtime"
 	"time"
+
+	"github.com/DoingSomethinh/pgproxy/internal/protocol"
 )
 
 func logGoRoutineCount() {
@@ -27,12 +29,57 @@ func handle(clientConn net.Conn) {
 
 	log.Printf("incoming user's address: %v", clientConn.RemoteAddr())
 
+	maxSSLRequests := 3
+
+	var packet []byte
+	var code uint32
+	var err error
+outer:
+	for {
+		code, packet, err = protocol.ReadStartup(clientConn)
+		if err != nil {
+			log.Printf("error reading startup message: %v", err)
+			return
+		}
+
+		switch code {
+		case protocol.GSSEncRequestCode, protocol.SSLRequestCode:
+			if maxSSLRequests == 0 {
+				log.Printf("maximum SSLRequest/GSSEncRequest connection reached")
+				return
+			}
+			_, err := clientConn.Write([]byte{'N'})
+			if err != nil {
+				log.Printf("error copying to client connection: %v", err)
+				return
+			}
+			maxSSLRequests--
+		case protocol.CancelRequestCode:
+			log.Printf("not supported: %v", code)
+			return
+		case protocol.Protocol3:
+			break outer
+		default:
+			log.Printf("unknown code: %v", code)
+			return
+		}
+	}
+
+	params := protocol.ParseStartupParams(packet)
+	log.Printf("user: %v, database: %v", params["user"], params["database"])
+
 	serverConn, err := net.Dial("tcp", "localhost:5432")
 	if err != nil {
 		log.Printf("error dialing to a service: %v", err)
 		return
 	}
 	defer serverConn.Close()
+
+	_, err = serverConn.Write(packet)
+	if err != nil {
+		log.Printf("error copying to server connection: %v", err)
+		return
+	}
 
 	done := make(chan struct{})
 	writeToDone := func() {

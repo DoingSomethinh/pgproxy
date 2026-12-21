@@ -83,6 +83,30 @@ In words:
 6. **BackendKeyData** (`K`): an ID for this session (used for cancel requests).
 7. **ReadyForQuery** (`Z`): psql may now send queries.
 
+### What the proxy does at start-up (Stage 07)
+
+```mermaid
+sequenceDiagram
+    participant C as psql
+    participant P as proxy
+    participant S as Postgres
+    C->>P: SSLRequest
+    P-->>C: 'N' (answered by the proxy, Postgres never sees it)
+    C->>P: StartupMessage (user, database, version 3.0)
+    Note over P: log user + database
+    P->>S: dial, then forward the exact StartupMessage bytes
+    Note over C,S: from here on, plain byte copying both ways
+```
+
+| First packet | Proxy action |
+|---|---|
+| SSLRequest / GSSENCRequest | Reply `N`, read the next packet (at most 3 times) |
+| CancelRequest | Log "not supported", close |
+| StartupMessage v3.0 | Log user + database, dial Postgres, forward the packet |
+| Anything else | Log the unknown code, close |
+
+The proxy answers `N` so the traffic stays unencrypted and readable. With SSL end-to-end, it couldn't see any messages.
+
 ---
 
 ## 3. Simple query flow
