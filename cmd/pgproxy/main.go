@@ -91,8 +91,32 @@ func handle(clientConn net.Conn) {
 
 		io.Copy(dest, src)
 	}
+	clientToServer := func(dest, src net.Conn) {
+		defer writeToDone()
 
-	go copyAndClose(serverConn, clientConn)
+		defer src.Close()
+		defer dest.Close()
+
+		for {
+			msgType, body, err := protocol.ReadMessage(src)
+			if err != nil {
+				if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+					log.Printf("read message: %v", err)
+				}
+				return
+			}
+
+			log.Printf("message type: %c", msgType)
+
+			err = protocol.WriteMessage(dest, msgType, body)
+			if err != nil {
+				log.Printf("write message: %v", err)
+				return
+			}
+		}
+	}
+
+	go clientToServer(serverConn, clientConn)
 	go copyAndClose(clientConn, serverConn)
 
 	for range 2 {
