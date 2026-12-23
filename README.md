@@ -1,5 +1,80 @@
-A postgres connection pooler written in Go
+# pgproxy
+
+A PostgreSQL proxy and connection pooler written in Go, built from the wire protocol up.
+
+Apps connect to pgproxy instead of Postgres. pgproxy reads every message in both directions, and (in later stages) lets thousands of clients share a small pool of real database connections, the way PgBouncer does.
+
+> **Status:** work in progress. Part 2 of 8 (understanding the traffic). Currently a transparent, protocol-aware pass-through proxy. Pooling, metrics and benchmarks against PgBouncer are coming.
+
+## Why
+
+Every Postgres connection is a separate server process that uses several MB of memory, and Postgres allows only about 100 connections by default. Modern apps (many pods, workers, serverless functions) open far more connections than they actually use, and most of them sit idle.
+
+A pooler sits in the middle and lends a real connection to a client only while it is doing work.
+
+```
+ WITHOUT A PROXY                          WITH PGPROXY
+
+ app ─┐                                   app ─┐
+ app ─┼──► 1,000 connections ──► Postgres  app ─┼──► pgproxy ──► 20 connections ──► Postgres
+ app ─┘                                   app ─┘
+```
+
+## What works today
+
+- **Transparent proxying.** psql and other clients work through it unchanged: login, queries, large results.
+- **Start-up handling.** Answers SSL/GSSENC requests with `N`, rejects cancel requests and unknown protocol versions, and logs the user and database of every connection.
+- **Protocol-aware relay.** Reads every message in both directions with a tested reader/writer, and logs the type of each message (`Q`, `T`, `C`, `Z`, ...). Data rows are counted, not logged one by one.
+- **Buffered I/O.** Reads and writes are batched with `bufio` and flushed when caught up. Parsing every message brought a 100,000-row query from 1,266 ms down to about 25 ms (direct Postgres: about 18 ms, informal single run).
+- **Clean connection handling.** When either side closes, both are closed and both goroutines finish. No goroutine leaks after hundreds of connections.
+- **Survives Postgres restarts.** If Postgres goes down, clients get an error and the proxy keeps running.
+
+## Quick start
+
+Requirements: Go 1.24+, Docker, `psql`.
+
+```bash
+# Postgres
+docker run -d --name pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17
+
+# the proxy (listens on 6432)
+go run ./cmd/pgproxy
+
+# connect through the proxy
+export PGPASSWORD=postgres
+psql -h localhost -p 6432 -U postgres -c 'select 1'
+```
+
+Run the tests:
+
+```bash
+go test ./...
+```
+
+## Layout
+
+```
+cmd/pgproxy/         entry point: listener, start-up, relay
+internal/protocol/   message reader/writer, start-up packet parsing (+ tests)
+docs/protocol.md     the Postgres wire protocol as the proxy sees it
+```
 
 ## Docs
 
 - [Postgres wire protocol: what the proxy sees](docs/protocol.md): message layout, start-up flow, simple query flow
+
+## Roadmap
+
+- [x] Bytes flow: accept, relay, clean close, no leaks
+- [ ] Understand the traffic: messages both ways, query timing, structured logs, graceful shutdown
+- [ ] Prove it: overhead benchmarks, race and leak checks, failure drills
+- [ ] Observe and protect: Prometheus metrics, client limits, timeouts, settings
+- [ ] Connection pooling: session and transaction modes, a waiting line
+- [ ] Correct under load: extended protocol, Postgres restarts, profiling
+- [ ] Benchmark against PgBouncer at 10, 100 and 1,000 clients
+- [ ] Extensions: SCRAM auth, read/write splitting, replica health, per-tenant limits
+
+## Known limits (for now)
+
+- No TLS between client and proxy. The proxy answers "no SSL."
+- Cancel requests (Ctrl+C during a running query in psql) are not supported.
