@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -83,22 +84,18 @@ func handle(clientConn net.Conn) {
 		done <- struct{}{}
 	}
 
-	copyAndClose := func(dest, src net.Conn) {
+	relay := func(dest, src net.Conn, label string) {
 		defer writeToDone()
 
 		defer src.Close()
 		defer dest.Close()
 
-		io.Copy(dest, src)
-	}
-	clientToServer := func(dest, src net.Conn) {
-		defer writeToDone()
-
-		defer src.Close()
-		defer dest.Close()
+		dataRowCount := 0
+		bufferedSrc := bufio.NewReader(src)
+		bufferedDest := bufio.NewWriter(dest)
 
 		for {
-			msgType, body, err := protocol.ReadMessage(src)
+			msgType, body, err := protocol.ReadMessage(bufferedSrc)
 			if err != nil {
 				if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
 					log.Printf("read message: %v", err)
@@ -106,18 +103,33 @@ func handle(clientConn net.Conn) {
 				return
 			}
 
-			log.Printf("message type: %c", msgType)
+			if msgType == 'D' {
+				dataRowCount++
+			} else {
+				if dataRowCount > 0 {
+					log.Printf("[%v] message type: %c of count: %d", label, 'D', dataRowCount)
+					dataRowCount = 0
+				}
+				log.Printf("[%v] message type: %c", label, msgType)
+			}
 
-			err = protocol.WriteMessage(dest, msgType, body)
+			err = protocol.WriteMessage(bufferedDest, msgType, body)
 			if err != nil {
 				log.Printf("write message: %v", err)
 				return
 			}
+			if bufferedSrc.Buffered() == 0 {
+				err = bufferedDest.Flush()
+				if err != nil {
+					log.Printf("write message: %v", err)
+					return
+				}
+			}
 		}
 	}
 
-	go clientToServer(serverConn, clientConn)
-	go copyAndClose(clientConn, serverConn)
+	go relay(serverConn, clientConn, "client")
+	go relay(clientConn, serverConn, "server")
 
 	for range 2 {
 		<-done
