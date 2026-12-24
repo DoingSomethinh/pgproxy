@@ -2,16 +2,29 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/DoingSomethinh/pgproxy/internal/protocol"
 )
+
+type queryStateData struct {
+	query  string
+	start  time.Time
+	failed bool
+}
+
+type queryState struct {
+	mu   sync.Mutex
+	data queryStateData
+}
 
 func logGoRoutineCount() {
 	ticker := time.NewTicker(5 * time.Second)
@@ -48,6 +61,31 @@ func readStartupMessage(clientConn net.Conn) ([]byte, error) {
 	return nil, errors.New("too many encryption requests")
 }
 
+func (qs *queryState) begin(query string) {
+	qs.mu.Lock()
+	defer qs.mu.Unlock()
+
+	qs.data.start = time.Now()
+	qs.data.query = query
+}
+
+func (qs *queryState) fail() {
+	qs.mu.Lock()
+	defer qs.mu.Unlock()
+
+	qs.data.failed = true
+}
+
+func (qs *queryState) finish() {
+	qs.mu.Lock()
+	defer qs.mu.Unlock()
+
+	if !qs.data.start.IsZero() {
+		log.Printf("[query]: %q; [total-time]: %v ms; [error]: %v", qs.data.query, time.Since(qs.data.start).Milliseconds(), qs.data.failed)
+	}
+	qs.data = queryStateData{}
+}
+
 func handle(clientConn net.Conn) {
 	start := time.Now()
 	defer func() {
@@ -79,6 +117,8 @@ func handle(clientConn net.Conn) {
 		return
 	}
 
+	state := queryState{}
+
 	done := make(chan struct{})
 	writeToDone := func() {
 		done <- struct{}{}
@@ -101,6 +141,14 @@ func handle(clientConn net.Conn) {
 					log.Printf("read message: %v", err)
 				}
 				return
+			}
+
+			if label == "client" && msgType == 'Q' {
+				state.begin(string(bytes.TrimSuffix(body, []byte{0})))
+			} else if label == "server" && msgType == 'E' {
+				state.fail()
+			} else if label == "server" && msgType == 'Z' {
+				state.finish()
 			}
 
 			if msgType == 'D' {
