@@ -76,11 +76,13 @@ func (qs *queryState) fail() {
 	qs.data.failed = true
 }
 
+// Better to have this function return the relevant values back to the caller
 func (qs *queryState) finish() {
 	qs.mu.Lock()
 	defer qs.mu.Unlock()
 
 	if !qs.data.start.IsZero() {
+		// Better to keep input-output operations outside the domain of locks else it could simply keep the lock forever, keeping other routines blocked
 		log.Printf("[query]: %q; [total-time]: %v ms; [error]: %v", qs.data.query, time.Since(qs.data.start).Milliseconds(), qs.data.failed)
 	}
 	qs.data = queryStateData{}
