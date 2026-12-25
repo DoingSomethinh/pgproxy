@@ -26,6 +26,8 @@ A pooler sits in the middle and lends a real connection to a client only while i
 - **Start-up handling.** Answers SSL/GSSENC requests with `N`, rejects cancel requests and unknown protocol versions, and logs the user and database of every connection.
 - **Protocol-aware relay.** Reads every message in both directions with a tested reader/writer, and logs the type of each message (`Q`, `T`, `C`, `Z`, ...). Data rows are counted, not logged one by one.
 - **Buffered I/O.** Reads and writes are batched with `bufio` and flushed when caught up. Parsing every message brought a 100,000-row query from 1,266 ms down to about 25 ms (direct Postgres: about 18 ms, informal single run).
+- **Query timing.** Every query is logged with its SQL text, duration and whether it failed.
+- **Structured logs.** `log/slog` key=value output, with a `conn_id` on every line about a connection.
 - **Clean connection handling.** When either side closes, both are closed and both goroutines finish. No goroutine leaks after hundreds of connections.
 - **Survives Postgres restarts.** If Postgres goes down, clients get an error and the proxy keeps running.
 
@@ -54,8 +56,9 @@ go test ./...
 ## Layout
 
 ```
-cmd/pgproxy/         entry point: listener, start-up, relay
+cmd/pgproxy/         entry point: logger setup, starts the proxy
 internal/protocol/   message reader/writer, start-up packet parsing (+ tests)
+internal/proxy/      listener, client sessions, query timing
 docs/protocol.md     the Postgres wire protocol as the proxy sees it
 ```
 
