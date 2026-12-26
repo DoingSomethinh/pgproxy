@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -39,9 +40,35 @@ func readStartupMessage(clientConn net.Conn) ([]byte, error) {
 	return nil, errors.New("too many encryption requests")
 }
 
-func handle(clientConn net.Conn, serverAddr string, connectionID uint64) {
+func handle(ctx, forceCtx context.Context, clientConn net.Conn, serverAddr string, connectionID uint64) {
 	start := time.Now()
 	logger := slog.With("conn_id", connectionID)
+
+	sessionDone := make(chan struct{})
+	defer close(sessionDone)
+
+	state := queryState{}
+
+	watcher := func() {
+		select {
+		case <-sessionDone:
+			return
+		case <-ctx.Done():
+		}
+
+		if state.isIdle() {
+			clientConn.Close()
+			return
+		}
+
+		select {
+		case <-sessionDone:
+		case <-forceCtx.Done():
+			logger.Warn("force closing connection")
+			clientConn.Close()
+		}
+	}
+	go watcher()
 
 	defer func() {
 		logger.Info("connection closed", "addr", clientConn.RemoteAddr(), "total_time", time.Since(start))
@@ -52,7 +79,9 @@ func handle(clientConn net.Conn, serverAddr string, connectionID uint64) {
 
 	startupMessage, err := readStartupMessage(clientConn)
 	if err != nil {
-		logger.Error("startup failed", "error", err)
+		if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+			logger.Error("startup failed", "error", err)
+		}
 		return
 	}
 
@@ -70,8 +99,6 @@ func handle(clientConn net.Conn, serverAddr string, connectionID uint64) {
 		logger.Error("forward startup to postgres", "error", err)
 		return
 	}
-
-	state := queryState{}
 
 	done := make(chan struct{})
 	writeToDone := func() {
@@ -130,6 +157,14 @@ func handle(clientConn net.Conn, serverAddr string, connectionID uint64) {
 					logger.Error("flush", "error", err)
 					return
 				}
+			}
+
+			if label == "server" && msgType == 'Z' && ctx.Err() != nil {
+				err = bufferedDest.Flush()
+				if err != nil {
+					logger.Error("flush", "error", err)
+				}
+				return
 			}
 		}
 	}

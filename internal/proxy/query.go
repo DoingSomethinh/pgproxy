@@ -40,3 +40,10 @@ func (qs *queryState) finish() queryStateData {
 
 	return data
 }
+
+func (qs *queryState) isIdle() bool {
+	qs.mu.Lock()
+	defer qs.mu.Unlock()
+
+	return qs.data.start.IsZero()
+}

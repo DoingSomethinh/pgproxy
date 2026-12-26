@@ -4,7 +4,7 @@ A PostgreSQL proxy and connection pooler written in Go, built from the wire prot
 
 Apps connect to pgproxy instead of Postgres. pgproxy reads every message in both directions, and (in later stages) lets thousands of clients share a small pool of real database connections, the way PgBouncer does.
 
-> **Status:** work in progress. Part 2 of 8 (understanding the traffic). Currently a transparent, protocol-aware pass-through proxy. Pooling, metrics and benchmarks against PgBouncer are coming.
+> **Status:** work in progress. Parts 1–2 of 8 done. Currently a transparent, protocol-aware pass-through proxy with query timing and graceful shutdown. Pooling, metrics and benchmarks against PgBouncer are coming.
 
 ## Why
 
@@ -29,6 +29,7 @@ A pooler sits in the middle and lends a real connection to a client only while i
 - **Query timing.** Every query is logged with its SQL text, duration and whether it failed.
 - **Structured logs.** `log/slog` key=value output, with a `conn_id` on every line about a connection.
 - **Clean connection handling.** When either side closes, both are closed and both goroutines finish. No goroutine leaks after hundreds of connections.
+- **Graceful shutdown.** On Ctrl+C or SIGTERM it stops accepting, closes idle sessions, lets running queries finish, and force-closes anything left after 30 seconds.
 - **Survives Postgres restarts.** If Postgres goes down, clients get an error and the proxy keeps running.
 
 ## Quick start
@@ -69,7 +70,7 @@ docs/protocol.md     the Postgres wire protocol as the proxy sees it
 ## Roadmap
 
 - [x] Bytes flow: accept, relay, clean close, no leaks
-- [ ] Understand the traffic: messages both ways, query timing, structured logs, graceful shutdown
+- [x] Understand the traffic: messages both ways, query timing, structured logs, graceful shutdown
 - [ ] Prove it: overhead benchmarks, race and leak checks, failure drills
 - [ ] Observe and protect: Prometheus metrics, client limits, timeouts, settings
 - [ ] Connection pooling: session and transaction modes, a waiting line
