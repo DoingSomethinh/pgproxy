@@ -19,7 +19,7 @@ const shutdownTimeout = 30 * time.Second
 func ListenAndServe(ctx context.Context, listenAddr, serverAddr string) error {
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
-		return fmt.Errorf("listen on %s: %w", listenAddr, err)
+		return fmt.Errorf("start listener: %w", err)
 	}
 
 	forceCtx, forceClose := context.WithCancel(context.Background())

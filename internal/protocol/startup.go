@@ -26,7 +26,7 @@ const (
 func ReadStartup(r io.Reader) (code uint32, packet []byte, err error) {
 	header := make([]byte, 4)
 	if _, err := io.ReadFull(r, header); err != nil {
-		return 0, nil, fmt.Errorf("read startup header: %w", err)
+		return 0, nil, fmt.Errorf("read header: %w", err)
 	}
 
 	length := binary.BigEndian.Uint32(header)
@@ -40,7 +40,7 @@ func ReadStartup(r io.Reader) (code uint32, packet []byte, err error) {
 	packet = make([]byte, length)
 	copy(packet, header)
 	if _, err := io.ReadFull(r, packet[4:]); err != nil {
-		return 0, nil, fmt.Errorf("read startup body: %w", err)
+		return 0, nil, fmt.Errorf("read body: %w", err)
 	}
 
 	return binary.BigEndian.Uint32(packet[4:8]), packet, nil
