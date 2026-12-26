@@ -12,12 +12,13 @@ import (
 	"github.com/DoingSomethinh/pgproxy/internal/proxy"
 )
 
-func logGoRoutineCount() {
+// logGoroutineCount logs the number of goroutines every 5 seconds, to spot leaks.
+func logGoroutineCount() {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
 	for range ticker.C {
-		slog.Info("number of go-routines", "count", runtime.NumGoroutine())
+		slog.Info("goroutines", "count", runtime.NumGoroutine())
 	}
 }
 
@@ -28,11 +29,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	go logGoRoutineCount()
+	go logGoroutineCount()
 
-	err := proxy.ListenAndServe(ctx, ":6432", "localhost:5432")
-	if err != nil {
-		slog.Error("error listening on the address", "error", err)
+	if err := proxy.ListenAndServe(ctx, ":6432", "localhost:5432"); err != nil {
+		slog.Error("proxy failed", "error", err)
 		os.Exit(1)
 	}
 

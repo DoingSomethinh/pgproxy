@@ -13,6 +13,9 @@ import (
 
 const shutdownTimeout = 30 * time.Second
 
+// ListenAndServe accepts clients on listenAddr and relays each one to Postgres at serverAddr.
+// When ctx is cancelled it stops accepting, waits for sessions to finish,
+// and force-closes whatever is left after shutdownTimeout. A clean shutdown returns nil.
 func ListenAndServe(ctx context.Context, listenAddr, serverAddr string) error {
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
@@ -36,14 +39,13 @@ func ListenAndServe(ctx context.Context, listenAddr, serverAddr string) error {
 			if errors.Is(err, net.ErrClosed) {
 				break
 			}
-			slog.Error("error accepting connection", "error", err)
+			slog.Error("accept connection", "error", err)
 			continue
 		}
 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-
 			handle(ctx, forceCtx, clientConn, serverAddr, nextID.Add(1))
 		}()
 	}

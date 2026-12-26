@@ -7,6 +7,8 @@ import (
 	"io"
 )
 
+// Codes in the first packet a client sends. The special requests use fake
+// protocol versions (1234.5678 and up). Protocol3 is version 3.0.
 const (
 	CancelRequestCode = (1234 << 16) | 5678
 	SSLRequestCode    = (1234 << 16) | 5679
@@ -15,10 +17,12 @@ const (
 )
 
 const (
-	minStartupLength = 8
-	maxStartupLength = 10_000
+	minStartupLength = 8      // length (4) + code (4)
+	maxStartupLength = 10_000 // the client has not logged in yet, so keep this small
 )
 
+// ReadStartup reads one start-up packet: [length][code][payload], with no type byte.
+// It returns the code and the whole packet, so the packet can be forwarded unchanged.
 func ReadStartup(r io.Reader) (code uint32, packet []byte, err error) {
 	header := make([]byte, 4)
 	if _, err := io.ReadFull(r, header); err != nil {
@@ -42,6 +46,8 @@ func ReadStartup(r io.Reader) (code uint32, packet []byte, err error) {
 	return binary.BigEndian.Uint32(packet[4:8]), packet, nil
 }
 
+// ParseStartupParams reads the key\0value\0 pairs of a StartupMessage,
+// stopping at the first empty key, which marks the end.
 func ParseStartupParams(packet []byte) map[string]string {
 	params := make(map[string]string)
 	if len(packet) < minStartupLength {

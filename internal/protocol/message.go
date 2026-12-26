@@ -7,43 +7,45 @@ import (
 	"slices"
 )
 
-const maxMessageLength = 1 << 30 // Maximum 1 GB
+const (
+	headerLength     = 5       // type (1) + length (4)
+	minMessageLength = 4       // the length counts itself
+	maxMessageLength = 1 << 30 // 1 GB
+)
 
+// ReadMessage reads one message: [type][length][body].
+// The length counts itself and the body, but not the type byte.
 func ReadMessage(r io.Reader) (msgType byte, body []byte, err error) {
-	typeAndLengthPart := make([]byte, 5)
-	_, err = io.ReadFull(r, typeAndLengthPart)
-	if err != nil {
+	header := make([]byte, headerLength)
+	if _, err := io.ReadFull(r, header); err != nil {
 		return 0, nil, fmt.Errorf("read header: %w", err)
 	}
 
-	msgType = typeAndLengthPart[0]
-	totalLength := binary.BigEndian.Uint32(typeAndLengthPart[1:])
-
-	if totalLength < 4 {
-		return 0, nil, fmt.Errorf("length less than minimum: %d", totalLength)
+	msgType = header[0]
+	length := binary.BigEndian.Uint32(header[1:])
+	if length < minMessageLength {
+		return 0, nil, fmt.Errorf("message length too small: %d", length)
 	}
-	if totalLength > maxMessageLength {
-		return 0, nil, fmt.Errorf("length greater than maximum: %d", totalLength)
+	if length > maxMessageLength {
+		return 0, nil, fmt.Errorf("message length too large: %d", length)
 	}
 
-	body = make([]byte, totalLength-4)
-	_, err = io.ReadFull(r, body)
-	if err != nil {
+	body = make([]byte, length-minMessageLength)
+	if _, err := io.ReadFull(r, body); err != nil {
 		return 0, nil, fmt.Errorf("read body: %w", err)
 	}
 
 	return msgType, body, nil
 }
 
+// WriteMessage writes one message: [type][length][body], in a single Write.
 func WriteMessage(w io.Writer, msgType byte, body []byte) error {
-	header := make([]byte, 5)
-
+	header := make([]byte, headerLength)
 	header[0] = msgType
-	binary.BigEndian.PutUint32(header[1:], uint32(len(body)+4))
+	binary.BigEndian.PutUint32(header[1:], uint32(len(body)+minMessageLength))
 
-	_, err := w.Write(slices.Concat(header, body))
-	if err != nil {
-		return fmt.Errorf("error writing data: %w", err)
+	if _, err := w.Write(slices.Concat(header, body)); err != nil {
+		return fmt.Errorf("write message: %w", err)
 	}
 
 	return nil
