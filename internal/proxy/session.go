@@ -157,10 +157,10 @@ func handle(ctx, forceCtx context.Context, clientConn net.Conn, serverAddr strin
 				rowCount++
 			} else {
 				if rowCount > 0 {
-					logger.Info("rows", "from", side, "msg_type", "D", "count", rowCount)
+					logger.Debug("rows", "from", side, "msg_type", "D", "count", rowCount)
 					rowCount = 0
 				}
-				logger.Info("message", "from", side, "msg_type", string(msgType))
+				logger.Debug("message", "from", side, "msg_type", string(msgType))
 			}
 
 			if err := protocol.WriteMessage(writer, msgType, body); err != nil {

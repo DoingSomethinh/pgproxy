@@ -24,17 +24,18 @@ A pooler sits in the middle and lends a real connection to a client only while i
 
 - **Transparent proxying.** psql and other clients work through it unchanged: login, queries, large results.
 - **Start-up handling.** Answers SSL/GSSENC requests with `N`, rejects cancel requests and unknown protocol versions, and logs the user and database of every connection.
-- **Protocol-aware relay.** Reads every message in both directions with a tested reader/writer, and logs the type of each message (`Q`, `T`, `C`, `Z`, ...). Data rows are counted, not logged one by one.
+- **Protocol-aware relay.** Reads every message in both directions with a tested reader/writer, and logs the type of each message (`Q`, `T`, `C`, `Z`, ...) at debug level. Data rows are counted, not logged one by one.
 - **Buffered I/O.** Reads and writes are batched with `bufio` and flushed when caught up. Parsing every message brought a 100,000-row query from 1,266 ms down to about 25 ms (direct Postgres: about 18 ms, informal single run).
 - **Query timing.** Every query is logged with its SQL text, duration and whether it failed.
-- **Structured logs.** `log/slog` key=value output, with a `conn_id` on every line about a connection.
+- **Structured logs.** `log/slog` key=value output, with a `conn_id` on every line about a connection. Set `LOG_LEVEL` to `debug`, `info` (default), `warn` or `error`.
+- **Measured overhead.** About 25% lower TPS than direct Postgres with 10 clients and very short queries on one machine, or about 0.86 ms per 7-query transaction. See [BENCHMARKS.md](BENCHMARKS.md).
 - **Clean connection handling.** When either side closes, both are closed and both goroutines finish. No goroutine leaks after hundreds of connections.
 - **Graceful shutdown.** On Ctrl+C or SIGTERM it stops accepting, closes idle sessions, lets running queries finish, and force-closes anything left after 30 seconds.
 - **Survives Postgres restarts.** If Postgres goes down, clients get an error and the proxy keeps running.
 
 ## Quick start
 
-Requirements: Go 1.24+, Docker, `psql`.
+Requirements: Go 1.27.5+, Docker, `psql`.
 
 ```bash
 # Postgres
@@ -64,6 +65,8 @@ docs/protocol.md     the Postgres wire protocol as the proxy sees it
 ```
 
 ## Docs
+
+- [Benchmarks](BENCHMARKS.md): setup, results and where the overhead comes from
 
 - [Postgres wire protocol: what the proxy sees](docs/protocol.md): message layout, start-up flow, simple query flow
 

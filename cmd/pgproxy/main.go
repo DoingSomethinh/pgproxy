@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -22,8 +23,35 @@ func logGoroutineCount() {
 	}
 }
 
+func getLogLevel() (slog.Level, error) {
+	logLevel := os.Getenv("LOG_LEVEL")
+
+	switch logLevel {
+	case "debug":
+		return slog.LevelDebug, nil
+	case "info":
+		return slog.LevelInfo, nil
+	case "warn":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+
+	default:
+		var err error
+		if logLevel != "" {
+			err = fmt.Errorf("typo in log-level: %v", logLevel)
+		}
+		return slog.LevelInfo, err
+	}
+}
+
 func main() {
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	logLevel, err := getLogLevel()
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel})))
+	if err != nil {
+		slog.Warn("warning while extracting log-level", "warning", err)
+	}
+
 	slog.Info("pgproxy starting")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
