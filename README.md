@@ -32,7 +32,7 @@ A pooler sits in the middle and lends a real connection to a client only while i
 - **Clean connection handling.** When either side closes, both are closed and both goroutines finish. After 11,643 short connections in 30 seconds, the goroutine count returned to its idle value of 5.
 - **Race-checked.** `go test -race ./...` passes, and a `-race` build reported no data races in 60 seconds of pgbench with 20 clients.
 - **Graceful shutdown.** On Ctrl+C or SIGTERM it stops accepting, closes idle sessions, lets running queries finish, and force-closes anything left after 30 seconds.
-- **Survives Postgres restarts.** If Postgres goes down, clients get an error and the proxy keeps running.
+- **Survives Postgres restarts.** If Postgres goes down, clients get an error and the proxy keeps running. A connection lost in the middle of a query is logged as an error. See the [failure drills](NOTES.md#failure-drills).
 
 ## Quick start
 

@@ -132,7 +132,9 @@ func handle(ctx, forceCtx context.Context, clientConn net.Conn, serverAddr strin
 		for {
 			msgType, body, err := protocol.ReadMessage(reader)
 			if err != nil {
-				if !isNormalClose(err) {
+				if errors.Is(err, io.EOF) && side == serverSide && !state.isIdle() {
+					logger.Error("postgres connection dropped during a live query", "error", err)
+				} else if !isNormalClose(err) {
 					logger.Error("read message", "error", err)
 				}
 				return
