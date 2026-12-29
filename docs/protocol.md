@@ -83,7 +83,7 @@ In words:
 6. **BackendKeyData** (`K`): an ID for this session (used for cancel requests).
 7. **ReadyForQuery** (`Z`): psql may now send queries.
 
-### What the proxy does at start-up (Stage 07)
+### What the proxy does at start-up
 
 ```mermaid
 sequenceDiagram
@@ -95,7 +95,7 @@ sequenceDiagram
     C->>P: StartupMessage (user, database, version 3.0)
     Note over P: log user + database
     P->>S: dial, then forward the exact StartupMessage bytes
-    Note over C,S: from here on, plain byte copying both ways
+    Note over C,S: from here on, messages are relayed both ways
 ```
 
 | First packet | Proxy action |
@@ -156,7 +156,7 @@ The body of `Z` is one byte:
 | `T` | Inside a transaction block (after `BEGIN`) |
 | `E` | Inside a **failed** transaction block (only `ROLLBACK` works now) |
 
-The pooler uses this byte to know when it's safe to take a connection back (`I`).
+Transaction pooling (planned) will use this byte to know when it's safe to take a connection back (`I`).
 
 ---
 

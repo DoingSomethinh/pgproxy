@@ -1,6 +1,6 @@
 # Benchmarks
 
-## Pass-through proxy overhead (Stage 13, 2026-12-27)
+## Pass-through proxy overhead (2026-12-27)
 
 ### Setup
 
